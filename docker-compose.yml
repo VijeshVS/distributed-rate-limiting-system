@@ -1,0 +1,21 @@
+services:
+  redis:
+    image: redis:7.4-alpine
+    container_name: limiter-redis
+    ports:
+      - "6379:6379"
+    # noeviction is deliberate. With allkeys-lru, Redis can evict a hot
+    # counter key under memory pressure, which silently resets a client's
+    # limit to zero -- i.e. the limiter becomes a bypass. If Redis fills up
+    # we would much rather see writes fail loudly than quietly let abuse through.
+    command: >
+      redis-server
+      --maxmemory 256mb
+      --maxmemory-policy noeviction
+      --save ""
+      --appendonly no
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 1s
+      retries: 20

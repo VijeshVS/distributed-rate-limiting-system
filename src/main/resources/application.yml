@@ -1,0 +1,78 @@
+server:
+  port: 8080
+
+spring:
+  application:
+    name: limiter
+
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      # Short timeouts are load shedding, not an optimisation. With the
+      # fail-closed policy below, a slow Redis must fail fast or every request
+      # in the gateway queues behind it.
+      timeout: 100ms
+      connect-timeout: 200ms
+      lettuce:
+        pool:
+          max-active: 16
+          max-idle: 8
+          min-idle: 1
+
+  cloud:
+    gateway:
+      server:
+        webflux:
+          routes:
+            - id: example
+              uri: ${UPSTREAM_URI:https://httpbin.org}
+              predicates:
+                - Path=/api/**
+              filters:
+                - StripPrefix=1
+
+limiter:
+  enabled: true
+
+  # Rollout switch. While true the filter evaluates and logs every decision but
+  # never rejects. Run this against production traffic for a few days before
+  # trusting the limits below -- otherwise the first bad limit is discovered by
+  # your users, as a 429 storm.
+  shadow-mode: false
+
+  redis-timeout: 150ms
+
+  excluded-paths:
+    - /actuator/**
+    - /health/**
+
+  limits:
+    - id: user-per-minute
+      dimension: USER
+      limit: 5
+      window: 1m
+    - id: ip-per-minute
+      dimension: IP
+      limit: 5
+      window: 1m
+
+  proxy:
+    # Keep false unless the gateway sits behind a load balancer you control.
+    # Trusting X-Forwarded-For unvalidated lets a client pick its own
+    # rate-limit key, which is the same as having no limiter at all.
+    trust-forwarded-headers: false
+    trusted-proxies: []
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics
+  endpoint:
+    health:
+      show-details: always
+
+logging:
+  level:
+    com.example.limiter: INFO
